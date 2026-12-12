@@ -1,0 +1,54 @@
+# Build, test and pack on every push and pull request. Nothing is published from here.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          # The SDK from global.json, plus the .NET 8 runtime for the net8.0 tests.
+          dotnet-version: 8.0.x
+          global-json-file: global.json
+
+      - name: Restore
+        run: dotnet restore TelegramRelay.slnx
+
+      - name: Build
+        run: dotnet build TelegramRelay.slnx --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test TelegramRelay.slnx --no-build --configuration Release
+
+      - name: Pack
+        run: dotnet pack TelegramRelay.slnx --no-build --configuration Release --output artifacts
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: artifacts/

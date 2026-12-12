@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+        <RootNamespace>AdamSalisbury.TelegramRelay.Cli</RootNamespace>
+        <AssemblyName>tg</AssemblyName>
+        <InvariantGlobalization>true</InvariantGlobalization>
+        <RollForward>Major</RollForward>
+
+        <IsPackable>true</IsPackable>
+        <PackAsTool>true</PackAsTool>
+        <ToolCommandName>tg</ToolCommandName>
+        <PackageId>TelegramRelay.Cli</PackageId>
+        <Description>tg: a command-line tool for scripts and AI agents to reach you on Telegram. Send a message with "tg send", or ask a question and wait for your answer with "tg ask". Built on the TelegramRelay library.</Description>
+        <PackageTags>telegram;telegram-bot;cli;dotnet-tool;notifications;agents</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../AdamSalisbury.TelegramRelay/AdamSalisbury.TelegramRelay.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="../../README.md" Pack="true" PackagePath="/" />
+        <None Include="../AdamSalisbury.TelegramRelay/assets/icon.png" Pack="true" PackagePath="/" />
+    </ItemGroup>
+
+</Project>

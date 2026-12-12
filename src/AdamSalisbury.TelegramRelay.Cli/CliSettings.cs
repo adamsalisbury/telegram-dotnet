@@ -1,12 +1,14 @@
+using System.Globalization;
 using System.Text.Json;
+using AdamSalisbury.TelegramRelay;
 
-namespace TelegramDotnet.Cli;
+namespace AdamSalisbury.TelegramRelay.Cli;
 
 /// <summary>
-/// Bot token and paired chat, persisted owner-only under the user's config directory.
-/// Environment variables <c>TELEGRAM_BOT_TOKEN</c> and <c>TELEGRAM_CHAT_ID</c> override the file.
+/// The bot token and paired chat, stored owner-only in the user's configuration directory.
+/// <c>TELEGRAM_BOT_TOKEN</c> and <c>TELEGRAM_OWNER_CHAT_ID</c> override the file.
 /// </summary>
-internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? Username)
+internal sealed record CliSettings(string? BotToken, long? OwnerChatId, string? OwnerUsername)
 {
     private const UnixFileMode OwnerOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode OwnerOnlyDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -19,7 +21,7 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
 
     public static string DirectoryPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "telegram-dotnet");
+        "telegram-relay");
 
     public static string FilePath { get; } = Path.Combine(DirectoryPath, "settings.json");
 
@@ -35,9 +37,9 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
         }
     }
 
-    public static NotifierSettings Load()
+    public static CliSettings Load()
     {
-        NotifierSettings stored = new(null, null, null);
+        CliSettings stored = new(null, null, null);
 
         if (File.Exists(FilePath))
         {
@@ -46,16 +48,18 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
                 Console.Error.WriteLine($"warning: {FilePath} is readable by other users; run: chmod 600 {FilePath}");
             }
 
-            stored = JsonSerializer.Deserialize<NotifierSettings>(File.ReadAllText(FilePath), s_jsonOptions) ?? stored;
+            stored = JsonSerializer.Deserialize<CliSettings>(File.ReadAllText(FilePath), s_jsonOptions) ?? stored;
         }
 
-        string? environmentToken = Environment.GetEnvironmentVariable("TELEGRAM_BOT_TOKEN");
-        string? environmentChatId = Environment.GetEnvironmentVariable("TELEGRAM_CHAT_ID");
+        string? environmentToken = Environment.GetEnvironmentVariable(TelegramRelayOptions.BotTokenKey);
+        string? environmentChatId = Environment.GetEnvironmentVariable(TelegramRelayOptions.OwnerChatIdKey);
 
         return stored with
         {
             BotToken = string.IsNullOrWhiteSpace(environmentToken) ? stored.BotToken : environmentToken.Trim(),
-            ChatId = long.TryParse(environmentChatId, out long chatId) ? chatId : stored.ChatId
+            OwnerChatId = long.TryParse(environmentChatId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long chatId)
+                ? chatId
+                : stored.OwnerChatId
         };
     }
 
@@ -69,19 +73,22 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
             return;
         }
 
+        // Write a fresh owner-only file and rename it over the old one, so the token is never
+        // in a file with looser permissions, even briefly, and a crash cannot leave half a file.
+        string temporaryPath = $"{FilePath}.{Environment.ProcessId}.tmp";
+
         var options = new FileStreamOptions
         {
-            Mode = FileMode.Create,
+            Mode = FileMode.CreateNew,
             Access = FileAccess.Write,
             UnixCreateMode = OwnerOnlyFile
         };
 
-        using (var stream = new FileStream(FilePath, options))
+        using (var stream = new FileStream(temporaryPath, options))
         {
             JsonSerializer.Serialize(stream, this, s_jsonOptions);
         }
 
-        // UnixCreateMode only applies to new files; tighten an existing one too.
-        File.SetUnixFileMode(FilePath, OwnerOnlyFile);
+        File.Move(temporaryPath, FilePath, overwrite: true);
     }
 }

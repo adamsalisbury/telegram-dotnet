@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+        <RootNamespace>AdamSalisbury.TelegramRelay</RootNamespace>
+        <AssemblyName>AdamSalisbury.TelegramRelay</AssemblyName>
+
+        <IsPackable>true</IsPackable>
+        <PackageId>TelegramRelay</PackageId>
+        <Description>Run a Telegram bot that reaches its owner: send notifications and alerts, ask questions and wait for the answer, and handle commands and button taps. Small, dependency-light, and built on the plain Telegram Bot API.</Description>
+        <PackageTags>telegram;telegram-bot;bot;notifications;alerts;agents</PackageTags>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+        <PackageReference Include="Microsoft.Extensions.Options" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="../../README.md" Pack="true" PackagePath="/" />
+        <None Include="assets/icon.png" Pack="true" PackagePath="/" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="AdamSalisbury.TelegramRelay.Tests" />
+    </ItemGroup>
+
+</Project>

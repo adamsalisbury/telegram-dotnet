@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AdamSalisbury.TelegramRelay.Cli/AdamSalisbury.TelegramRelay.Cli.csproj" />
+    <Project Path="src/AdamSalisbury.TelegramRelay/AdamSalisbury.TelegramRelay.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AdamSalisbury.TelegramRelay.Tests/AdamSalisbury.TelegramRelay.Tests.csproj" />
+  </Folder>
+</Solution>
