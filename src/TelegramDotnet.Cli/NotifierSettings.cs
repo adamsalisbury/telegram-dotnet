@@ -17,10 +17,23 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public static string FilePath { get; } = Path.Combine(
+    public static string DirectoryPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "telegram-dotnet",
-        "settings.json");
+        "telegram-dotnet");
+
+    public static string FilePath { get; } = Path.Combine(DirectoryPath, "settings.json");
+
+    public static void EnsureDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(DirectoryPath);
+        }
+        else
+        {
+            Directory.CreateDirectory(DirectoryPath, OwnerOnlyDirectory);
+        }
+    }
 
     public static NotifierSettings Load()
     {
@@ -48,16 +61,13 @@ internal sealed record NotifierSettings(string? BotToken, long? ChatId, string? 
 
     public void Save()
     {
-        string directory = Path.GetDirectoryName(FilePath)!;
+        EnsureDirectory();
 
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(directory);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(this, s_jsonOptions));
             return;
         }
-
-        Directory.CreateDirectory(directory, OwnerOnlyDirectory);
 
         var options = new FileStreamOptions
         {

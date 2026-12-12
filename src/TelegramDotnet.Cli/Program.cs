@@ -5,6 +5,7 @@ const int ExitOk = 0;
 const int ExitUsage = 1;
 const int ExitNotConfigured = 2;
 const int ExitApiFailure = 3;
+const int ExitNoAnswer = 4;
 
 const string Usage = """
     tg — send a Telegram message to the paired owner
@@ -12,7 +13,12 @@ const string Usage = """
       tg init                     read a bot token from stdin, verify it, save it
       tg pair <username>          wait for <username> to send /start to the bot; lock to that chat
       tg send [--silent] [text]   send text (or stdin when text is omitted or "-")
+      tg ask [--choices "A,B"] [--timeout <seconds>] [question]
+                                  ask and wait for the answer (printed on stdout);
+                                  question from stdin when omitted; default timeout 600
       tg status                   show bot and pairing details (never the token)
+
+    Exit codes: 0 ok, 1 usage, 2 not configured, 3 Telegram/network failure, 4 no answer in time.
 
     Settings: ~/.config/telegram-dotnet/settings.json (mode 600).
     Overrides: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
@@ -35,6 +41,7 @@ try
         ["init"] => await InitAsync(cancellation.Token),
         ["pair", string username] => await PairAsync(username.TrimStart('@'), cancellation.Token),
         ["send", .. var rest] => await SendAsync(rest, cancellation.Token),
+        ["ask", .. var rest] => await AskAsync(rest, cancellation.Token),
         ["status"] => await StatusAsync(cancellation.Token),
         _ => PrintUsage()
     };
@@ -92,6 +99,7 @@ async Task<int> PairAsync(string username, CancellationToken cancellationToken)
     }
 
     TelegramUser bot = await api.GetMeAsync(cancellationToken);
+    await using FileStream updatesLock = await UpdatesLock.AcquireAsync(cancellationToken);
     Console.WriteLine($"waiting up to 5 minutes for @{username} to message @{bot.Username} (send /start)…");
 
     DateTimeOffset deadline = DateTimeOffset.UtcNow.AddMinutes(5);
@@ -112,13 +120,16 @@ async Task<int> PairAsync(string username, CancellationToken cancellationToken)
                 await api.GetUpdatesAsync(offset, 0, cancellationToken);
 
                 (settings with { ChatId = message.Chat.Id, Username = sender }).Save();
-                await api.SendMessageAsync(message.Chat.Id, $"Paired with {Environment.MachineName}. Agents on this machine can now reach you here.", false, cancellationToken);
+                await api.SendMessageAsync(message.Chat.Id, $"Paired with {Environment.MachineName}. Agents on this machine can now reach you here.", false, cancellationToken: cancellationToken);
 
                 Console.WriteLine($"ok: paired with @{sender} (chat {message.Chat.Id})");
                 return ExitOk;
             }
 
-            Console.Error.WriteLine($"ignored message from @{update.Message?.From?.Username ?? "unknown"}");
+            if (update.Message is { } ignored)
+            {
+                Console.Error.WriteLine($"ignored message from @{ignored.From?.Username ?? "unknown"}");
+            }
         }
     }
 
@@ -156,11 +167,76 @@ async Task<int> SendAsync(string[] arguments, CancellationToken cancellationToke
 
     foreach (string chunk in Chunk(text, TelegramBotApi.MaxMessageLength))
     {
-        TelegramMessage sent = await api.SendMessageAsync(chatId, chunk, isSilent, cancellationToken);
+        TelegramMessage sent = await api.SendMessageAsync(chatId, chunk, isSilent, cancellationToken: cancellationToken);
         Console.WriteLine($"sent: message {sent.MessageId}");
     }
 
     return ExitOk;
+}
+
+async Task<int> AskAsync(string[] arguments, CancellationToken cancellationToken)
+{
+    List<string> choices = [];
+    List<string> words = [];
+    int timeoutSeconds = 600;
+
+    for (int i = 0; i < arguments.Length; i++)
+    {
+        switch (arguments[i])
+        {
+            case "--choices" when i + 1 < arguments.Length:
+                choices.AddRange(arguments[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                break;
+            case "--timeout" when i + 1 < arguments.Length && int.TryParse(arguments[i + 1], out int seconds) && seconds > 0:
+                timeoutSeconds = seconds;
+                i++;
+                break;
+            case "--choices" or "--timeout":
+                return PrintUsage();
+            default:
+                words.Add(arguments[i]);
+                break;
+        }
+    }
+
+    string question = words is [] or ["-"]
+        ? await Console.In.ReadToEndAsync(cancellationToken)
+        : string.Join(' ', words);
+
+    question = question.Trim();
+
+    if (question.Length == 0 || question.Length > OwnerQuestion.MaxQuestionLength || choices.Count > OwnerQuestion.MaxChoices)
+    {
+        Console.Error.WriteLine($"error: question must be 1–{OwnerQuestion.MaxQuestionLength} characters with at most {OwnerQuestion.MaxChoices} choices");
+        return ExitUsage;
+    }
+
+    if (!TryCreateApi(out TelegramBotApi? api))
+    {
+        return ExitNotConfigured;
+    }
+
+    if (settings.ChatId is not long chatId)
+    {
+        Console.Error.WriteLine("error: not paired; run: tg pair <your-username>");
+        return ExitNotConfigured;
+    }
+
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+
+    try
+    {
+        await using FileStream updatesLock = await UpdatesLock.AcquireAsync(linked.Token);
+        string answer = await new OwnerQuestion(api, chatId).AskAsync(question, choices, linked.Token);
+        Console.WriteLine(answer);
+        return ExitOk;
+    }
+    catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+    {
+        Console.Error.WriteLine($"error: no answer within {timeoutSeconds} seconds");
+        return ExitNoAnswer;
+    }
 }
 
 async Task<int> StatusAsync(CancellationToken cancellationToken)
