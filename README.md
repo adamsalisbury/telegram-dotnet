@@ -234,6 +234,13 @@ dotnet test -c Release
 dotnet pack -c Release -o artifacts
 ```
 
+### Releasing
+
+1. Bump `<Version>` in `Directory.Build.props` and commit it to `main`.
+2. Tag and push: `git tag -a v1.0.1 -m "TelegramRelay 1.0.1" && git push origin v1.0.1`.
+
+The `release` workflow then checks that the tag matches the version, builds, tests and packs, and pushes both packages and their symbols to nuget.org. It authenticates through nuget.org [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), so no API key is stored anywhere.
+
 ## Licence
 
 MIT. See [LICENSE](https://github.com/adamsalisbury/telegram-dotnet/blob/main/LICENSE).

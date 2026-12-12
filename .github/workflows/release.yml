@@ -1,0 +1,72 @@
+# Publish TelegramRelay and TelegramRelay.Cli to nuget.org when a version tag is pushed.
+#
+# The tag must be v<Version>, where <Version> is the one in Directory.Build.props.
+# nuget.org trusts this workflow through a trusted publishing policy (owner
+# adamsalisbury, repository adamsalisbury/telegram-dotnet, workflow release.yml),
+# so no API key is stored anywhere: NuGet/login swaps GitHub's OIDC token for a
+# key that lasts an hour.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          # The SDK from global.json, plus the .NET 8 runtime for the net8.0 tests.
+          dotnet-version: 8.0.x
+          global-json-file: global.json
+
+      - name: Check the tag matches the version
+        run: |
+          version="$(dotnet msbuild src/AdamSalisbury.TelegramRelay -getProperty:Version)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match version ${version}"
+            exit 1
+          fi
+
+      - name: Restore
+        run: dotnet restore TelegramRelay.slnx
+
+      - name: Build
+        run: dotnet build TelegramRelay.slnx --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test TelegramRelay.slnx --no-build --configuration Release
+
+      - name: Pack
+        run: dotnet pack TelegramRelay.slnx --no-build --configuration Release --output artifacts
+
+      - name: Sign in to nuget.org
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: adamsalisbury
+
+      # The .snupkg beside each .nupkg goes to the symbol server with it.
+      # --skip-duplicate makes re-running a release harmless.
+      - name: Push
+        run: >-
+          dotnet nuget push "artifacts/*.nupkg"
+          --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
